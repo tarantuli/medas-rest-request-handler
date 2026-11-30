@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Medas\RestRequestHandler\Filtering;
 
 use Medas\Core\Attributes\{ConfigValue, Service};
-use Medas\EntityManager\Selector\{DerivedValues\DerivedValue, Element, Pagination};
+use Medas\EntityManager\Selector\{
+    Conditions\IsArrayComparison,
+    DerivedValues\DerivedValue,
+    Element,
+    Pagination
+};
 use Medas\Json\StringProtector;
 use Medas\RestRequestHandler\{
     ConfigOptions\DefaultPageSize,
@@ -117,11 +122,17 @@ readonly class FilterParser
     {
         $comparisonType = $this->comparisonExtractor->extract($name);
 
+        // A list of values is decoded per value, after it is split, so that one value can be protected on its own:
+        // one with a comma in it, which would otherwise be split in two (ComparisonParser)
+        if (!is_a($comparisonType, IsArrayComparison::class, true)) {
+            $value = $this->stringProtector->decode($value);
+        }
+
         if (array_key_exists($name, $job->derivedValues)) {
             $job->elements[] = $this->comparisonParser->parseDerived(
                 $job->derivedValues[$name],
                 $comparisonType,
-                $this->stringProtector->decode($value)
+                $value
             );
 
             return;
@@ -139,8 +150,9 @@ readonly class FilterParser
             $property->entity,
             $property->name,
             $comparisonType,
-            $this->stringProtector->decode($value),
-            $type
+            $value,
+            $type,
+            $property->joinAlias,
         );
     }
 

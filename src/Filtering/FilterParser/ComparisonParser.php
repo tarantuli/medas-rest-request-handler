@@ -25,6 +25,7 @@ use Medas\EntityManager\Selector\{
     Operants\Value,
     Operants\Values
 };
+use Medas\Json\StringProtector;
 use Medas\RestRequestHandler\{
     ConfigOptions\NullSentinel,
     Exceptions\CannotParseQueryValue,
@@ -36,36 +37,43 @@ readonly class ComparisonParser
 {
     public function __construct(
         #[PreferredDefault(QueryDataSerializer::class)]
-        private Serializer  $serializer,
+        private Serializer      $serializer,
+        private StringProtector $stringProtector,
 
         #[ConfigValue(NullSentinel::class)]
-        private string|null $nullSentinel,
+        private string|null     $nullSentinel,
     )
     {
     }
 
-    public function parse(string $entity, string $name, string $comparisonType, string $value, mixed $type): Element
+    /**
+     * @param string|null $joinAlias the alias of the join the property is read through, for a property of an entity
+     *                               named by its relation ("assignedTo.fullName", PropertyParser)
+     */
+    public function parse(
+        string      $entity,
+        string      $name,
+        string      $comparisonType,
+        string      $value,
+        mixed       $type,
+        string|null $joinAlias = null,
+    ): Element
     {
+        $property = Property::c($name, $entity, $joinAlias);
+
         // A value equal to the null sentinel means "is null" (with the equality
         // operator) or "is not null" (with the not-equal operator), handled here
         // before any type-aware deserialization.
         if ($this->nullSentinel !== null && $value === $this->nullSentinel) {
-            return $this->createNullElement($entity, $name, $comparisonType, $value);
+            return $this->createNullElement($property, $comparisonType, $value);
         }
 
         if (new \ReflectionClass($comparisonType)->implementsInterface(IsArrayComparison::class)) {
-            $element = $this->createArrayValueElement(
-                $entity,
-                $name,
-                $comparisonType,
-                $value,
-                $type
-            );
+            $element = $this->createArrayValueElement($property, $comparisonType, $value, $type);
         }
         else {
             $element = $this->createSingletonValueElement(
-                $entity,
-                $name,
+                $property,
                 $comparisonType,
                 $value,
                 $type
@@ -75,8 +83,10 @@ readonly class ComparisonParser
         return $element;
     }
 
-    private function createNullElement(string $entity, string $name, string $comparisonType, string $value): Element
+    private function createNullElement(Property $property, string $comparisonType, string $value): Element
     {
+        $name = $property->name;
+
         // The null sentinel is only meaningful for equality: contains, ranges,
         // in/not-in etc. against null are nonsensical, so reject them.
         $conditionClass = match ($comparisonType) {
@@ -87,41 +97,39 @@ readonly class ComparisonParser
 
         // A null check on a non-nullable property can never match, so it's a
         // query mistake rather than a valid empty result.
-        $propertyType = new \ReflectionProperty($entity, $name)->getType();
+        $propertyType = new \ReflectionProperty($property->entity, $name)->getType();
 
         if ($propertyType !== null && !$propertyType->allowsNull()) {
             throw new CannotParseQueryValue($name, $value);
         }
 
-        return new $conditionClass(Property::c($name, $entity));
+        return new $conditionClass($property);
     }
 
     private function createArrayValueElement(
-        string $entity,
-        string $name,
-        string $comparisonType,
-        string $value,
-        mixed  $type
+        Property $property,
+        string   $comparisonType,
+        string   $value,
+        mixed    $type
     ): Element
     {
         $values = [];
 
-        foreach (explode(',', $value) as $value) {
-            $values[] = $this->serializer->unserialize($value, $type);
+        foreach ($this->parts($value) as $part) {
+            $values[] = $this->serializer->unserialize($part, $type);
         }
 
         return new $comparisonType(
-            Property::c($name, $entity),
+            $property,
             Values::c($values),
         );
     }
 
     private function createSingletonValueElement(
-        string $entity,
-        string $name,
-        string $comparisonType,
-        string $value,
-        mixed  $type
+        Property $property,
+        string   $comparisonType,
+        string   $value,
+        mixed    $type
     ): Element
     {
         $unserializedValue = $this->isTextMatch($comparisonType)
@@ -138,7 +146,7 @@ readonly class ComparisonParser
         }
 
         return new $comparisonType(
-            Property::c($name, $entity),
+            $property,
             Value::c($unserializedValue),
         );
     }
@@ -167,7 +175,7 @@ readonly class ComparisonParser
         if (new \ReflectionClass($comparisonType)->implementsInterface(IsArrayComparison::class)) {
             $values = array_map(
                 fn(string $part) => $this->serializer->unserialize($part, $derived->type),
-                explode(',', $value)
+                $this->parts($value)
             );
 
             return new $comparisonType($derived, Values::c($values));
@@ -186,6 +194,20 @@ readonly class ComparisonParser
         }
 
         return new $comparisonType($derived, Value::c($unserializedValue));
+    }
+
+    /**
+     * The values of a list, "a,b", each decoded on its own (StringProtector): a value with a comma in it is sent
+     * encoded, "b64:…", so that it is not split.
+     *
+     * @return string[]
+     */
+    private function parts(string $value): array
+    {
+        return array_map(
+            fn(string $part) => $this->stringProtector->decode($part),
+            explode(',', $value)
+        );
     }
 
     // A contains, starts-with or ends-with match compares the field as text, so its value

@@ -15,6 +15,7 @@ class FilterOnUnrelatedEntity extends BadRequest
 
     public function pattern(): string
     {
-        return 'cannot filter on %s: %s needs exactly one property referring to it to join it, and has %d';
+        return 'cannot filter on %s by its store: %s needs exactly one property referring to it to join it, and has %d;'
+            . ' name the referring property instead, as in "property.field"';
     }
 }

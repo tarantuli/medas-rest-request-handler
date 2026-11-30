@@ -373,7 +373,6 @@ readonly class GetCollectionHandler
 
         $included = $otherNames === []
             ? []
-
             : $includes->values(
                 array_map(fn(EntityWithDerivedValues $row) => $row->entity, $rows),
                 $otherNames

@@ -6,12 +6,17 @@ namespace Medas\RestRequestHandler\Filtering\FilterParser;
 
 use Medas\Core\{Attributes\Service, Types\Collection};
 use Medas\EntityManager\MetaDataManager;
-use Medas\EntityManager\Selector\Relations\Join;
+use Medas\EntityManager\Selector\Relations\LeftJoin;
 use Medas\RestRequestHandler\Exceptions\FilterOnUnrelatedEntity;
 
 /**
  * A filter on a property of another entity ("subscriptions.tenant") needs that entity
  * joined, through the property of the filtered entity that refers to it.
+ *
+ * Left joins: a row without a related one stays in the list, sorted as having no
+ * value, where an inner join left it out altogether (a task without an assignee,
+ * sorted on the assignee's name). A filter on the related value still leaves it out,
+ * as null compares as nothing.
  */
 #[Service]
 readonly class ReferencedEntitiesHandler
@@ -30,10 +35,20 @@ readonly class ReferencedEntitiesHandler
                 continue;
             }
 
-            $job->elements[] = Join::c(
+            $job->elements[] = LeftJoin::c(
                 $referencedEntity,
                 $this->referringProperty($job->entity, $referencedEntity),
-                $this->metaDataManager->get($referencedEntity)->idProperty->name,
+                $this->idPropertyName($referencedEntity),
+            );
+        }
+
+        // Each under the relation's own name, so two relations to the same entity are two joins
+        foreach ($job->joinedRelations as $relation => $relatedEntity) {
+            $job->elements[] = LeftJoin::c(
+                $relatedEntity,
+                $relation,
+                $this->idPropertyName($relatedEntity),
+                $relation,
             );
         }
     }
@@ -49,7 +64,8 @@ readonly class ReferencedEntitiesHandler
             }
         }
 
-        // With none there is nothing to join on; with several, which one is meant is a guess.
+        // With none there is nothing to join on; with several, which one is meant is a guess: the
+        // relation property names it ("assignedTo.fullName")
         if (count($referringProperties) !== 1) {
             throw new FilterOnUnrelatedEntity(
                 $entity,
@@ -59,5 +75,10 @@ readonly class ReferencedEntitiesHandler
         }
 
         return $referringProperties[0];
+    }
+
+    private function idPropertyName(string $entity): string
+    {
+        return $this->metaDataManager->get($entity)->idProperty->name;
     }
 }
