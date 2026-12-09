@@ -50,7 +50,7 @@ readonly class FixedPropertiesGuard
         array    $computedFields = [],
     ): void
     {
-        $this->unknownFieldsGuard->check(
+        $this->unknownFieldsGuard->checkKnown(
             $metaData->className,
             $body,
             [...$handledByController, ...$computedFields]
