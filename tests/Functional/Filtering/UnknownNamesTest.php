@@ -10,7 +10,7 @@ use Medas\EntityManager\Selector\{
     DerivedValues\CountOf,
     DerivedValues\DerivedValue,
     Operants\Property,
-    Relations\Join,
+    Relations\LeftJoin,
     Sorting\SortDirection
 };
 use Medas\RestRequestHandler\{
@@ -92,7 +92,9 @@ class UnknownNamesTest extends TestCase
         self::assertSame('name', $operant->name);
         self::assertSame(Author::class, $operant->entity);
         self::assertSame(SortDirection::ASC, $definition->sorts[0]->direction);
-        self::assertEquals([Join::c(Author::class, 'author', 'id')], $definition->relations);
+
+        // A left join, so a book without an author stays in the list (ReferencedEntitiesHandler)
+        self::assertEquals([LeftJoin::c(Author::class, 'author', 'id')], $definition->relations);
     }
 
     public function testASortOnAPropertyOfItsOwnStoreIsAccepted(): void

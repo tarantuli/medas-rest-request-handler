@@ -29,7 +29,11 @@ use Medas\Core\{
 };
 use Medas\EntityManager\{Entities\IdCaster, Events\FetchEntityById};
 use Medas\ObjectToArraySerializer\ObjectToArraySerializer;
-use Medas\RestRequestHandler\Exceptions\{InvalidDateFormat, RelatedEntityNotFound};
+use Medas\RestRequestHandler\Exceptions\{
+    InvalidDateFormat,
+    InvalidEnumValue,
+    RelatedEntityNotFound
+};
 
 #[Service]
 readonly class RestSerializer implements Serializer
@@ -162,16 +166,28 @@ readonly class RestSerializer implements Serializer
         if (enum_exists($type->entity)) {
             $reflection = new \ReflectionEnum($type->entity);
             $backingType = (string) $reflection->getBackingType();
+            $given = $value;
 
-            if ($backingType === 'string' && !is_string($value)) {
+            if ($backingType === 'string' && is_int($value)) {
                 $value = (string) $value;
             }
-            elseif ($backingType === 'int' && !is_int($value)) {
+
+            // Only a whole number written as text is read as one: (int) would turn "abc" into 0
+            // and "1abc" into 1, so a value that is not one would match a case unseen
+            elseif ($backingType === 'int' && is_string($value) && preg_match('/^-?\d+$/', $value)) {
                 $value = (int) $value;
             }
 
+            // A value of another kind than the backing type (text that is no number, an array,
+            // a float, a bool) or one that is no case is the client's mistake, refused rather
+            // than thrown as a server error; tryFrom() itself only takes the backing type
+            $isBackingType = $backingType === 'int' ? is_int($value) : is_string($value);
+
             /** @noinspection PhpUndefinedMethodInspection */
-            $value = ($type->entity)::from($value);
+            $value = ($isBackingType ? ($type->entity)::tryFrom($value) : null) ?? throw new InvalidEnumValue(
+                $type->entity,
+                $given
+            );
         }
         else {
             // The related entity decides its own id type - Uuid, string or int -
