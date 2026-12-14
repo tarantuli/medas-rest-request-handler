@@ -138,6 +138,17 @@ readonly class GetCollectionHandler
             // 'query' key every search QuerySelector's Parameter::c('query')
             // binding expects.
             $arguments['query'] = $filters[$this->searchQueryName];
+
+            // A search may take further values of its own, such as the kinds whose
+            // translated text matches what was typed; they are bound like an extra
+            // selector's parameters.
+            $this->bindParameters(
+                $querySelector,
+                $filters,
+                $arguments,
+                $consumedNames,
+                except: ['query']
+            );
         }
 
         foreach ($extraSelectors as $extraSelector) {
@@ -158,22 +169,7 @@ readonly class GetCollectionHandler
 
             $applicableSelectors[] = $extraSelector;
 
-            // Bind every declared parameter the request supplies; the
-            // parameter processor fills defaults for any optional ones left
-            // out.
-            foreach ($extraSelector->definition()->parameters as $parameter) {
-                if (array_key_exists($parameter->name, $filters)) {
-                    $consumedNames[] = $parameter->name;
-
-                    // A parameter that declares a type has its raw request
-                    // string deserialized into that type (e.g. a uuid string
-                    // into a Uuid), the same way generic field filters are
-                    // parsed; an untyped parameter is passed through as-is.
-                    $arguments[$parameter->name] = $parameter->type !== null
-                        ? $this->serializer->unserialize($filters[$parameter->name], $parameter->type)
-                        : $filters[$parameter->name];
-                }
-            }
+            $this->bindParameters($extraSelector, $filters, $arguments, $consumedNames);
         }
 
         // The consumed names are removed before the generic builder sees the
@@ -295,6 +291,32 @@ readonly class GetCollectionHandler
         }
 
         return $derivedValues;
+    }
+
+    // Binds every parameter the selector declares that the request supplies; the
+    // parameter processor fills defaults for any optional ones left out.
+    private function bindParameters(
+        Selector $selector,
+        array    $filters,
+        array    &$arguments,
+        array    &$consumedNames,
+        array    $except = [],
+    ): void
+    {
+        foreach ($selector->definition()->parameters as $parameter) {
+            if (in_array($parameter->name, $except, true) || !array_key_exists($parameter->name, $filters)) {
+                continue;
+            }
+
+            $consumedNames[] = $parameter->name;
+
+            // A parameter that declares a type has its raw request string deserialized
+            // into that type (e.g. a uuid string into a Uuid), the same way generic field
+            // filters are parsed; an untyped parameter is passed through as-is.
+            $arguments[$parameter->name] = $parameter->type !== null
+                ? $this->serializer->unserialize($filters[$parameter->name], $parameter->type)
+                : $filters[$parameter->name];
+        }
     }
 
     /**
