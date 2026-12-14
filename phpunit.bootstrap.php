@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Medas\ConfigManager\ConfigManagerPackage;
 use Medas\ConfigOptions\ConfigOptionsPackage;
+use Medas\Core\Environment;
 use Medas\Core\Interfaces\ConfigManager;
 use Medas\Events\EventsPackage;
 use Medas\ObjectInstantiator\ObjectInstantiator;
@@ -14,7 +15,7 @@ use Medas\ServiceManager\{ServiceConfigBuilder, ServiceManager};
 chdir(__DIR__);
 
 new ServiceManager(function (): ServiceConfigBuilder {
-    $config = new ServiceConfigBuilder(ObjectInstantiator::class, isDev: true);
+    $config = new ServiceConfigBuilder(ObjectInstantiator::class, environment: Environment::Test);
 
     $config->addPackages([
         ConfigManagerPackage::instance(),
